@@ -10,11 +10,20 @@ class Plugin implements PluginEntryPointInterface
 {
     public function __invoke(RegistrationInterface $registration, ?SimpleXMLElement $config = null): void
     {
+        $value_comparison_classes = StrictEqualityHooks::DEFAULT_VALUE_COMPARISON_CLASSES;
+
         if ($config !== null) {
             foreach ($config->valueComparisonClass as $class) {
-                StrictEqualityHooks::$value_comparison_classes[] = ltrim((string) $class, '\\');
+                $class = ltrim(trim((string) $class), '\\');
+
+                if ($class !== '') {
+                    $value_comparison_classes[] = $class;
+                }
             }
         }
+
+        // replaced, not appended to: the process may load the plugin for several configs
+        StrictEqualityHooks::$value_comparison_classes = $value_comparison_classes;
 
         if(class_exists(StrictEqualityHooks::class)){
             $registration->registerHooksFromClass(StrictEqualityHooks::class);
