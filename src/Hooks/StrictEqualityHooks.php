@@ -4,6 +4,7 @@ namespace Orklah\StrictEquality\Hooks;
 
 use PhpParser\Node\Expr\BinaryOp\Equal;
 use PhpParser\Node\Expr\BinaryOp\NotEqual;
+use Psalm\Codebase;
 use Psalm\CodeLocation;
 use Psalm\Config;
 use Psalm\FileManipulation;
@@ -13,11 +14,27 @@ use Psalm\Node\VirtualNode;
 use Psalm\Plugin\EventHandler\AfterExpressionAnalysisInterface;
 use Psalm\Plugin\EventHandler\Event\AfterExpressionAnalysisEvent;
 use Psalm\Type\Atomic;
+use Psalm\Type\Atomic\TNamedObject;
+use Psalm\Type\Union;
 use function get_class;
+use function is_numeric;
+use function rtrim;
+use function strtolower;
 
 
 class StrictEqualityHooks implements AfterExpressionAnalysisInterface
 {
+    /**
+     * Classes whose instances are compared by value with ==: === would compare the instances instead
+     */
+    public const DEFAULT_VALUE_COMPARISON_CLASSES = [\DateTimeInterface::class, \DateTimeZone::class];
+
+    /**
+     * The defaults and the classes of the <valueComparisonClass> entries of the plugin config
+     *
+     * @var list<string>
+     */
+    public static $value_comparison_classes = self::DEFAULT_VALUE_COMPARISON_CLASSES;
 
     public static function afterExpressionAnalysis(AfterExpressionAnalysisEvent $event): ?bool
     {
@@ -33,6 +50,14 @@ class StrictEqualityHooks implements AfterExpressionAnalysisInterface
         }
 
         $statements_source = $event->getStatementsSource();
+
+        if (self::comparesValueObjects(
+            $event->getCodebase(),
+            $node_provider->getType($expr->left),
+            $node_provider->getType($expr->right)
+        )) {
+            return true;
+        }
 
         //start by emitting an issue that can be added into the baseline to avoid adding new ones
         $issue = new NotStrictEqualSign(
@@ -83,7 +108,16 @@ class StrictEqualityHooks implements AfterExpressionAnalysisInterface
         $right_type_single = array_pop($right_type_atomics);
 
         $expr_class = get_class($expr);
-        if (self::isCompatibleType($left_type_single, $right_type_single, $expr_class)) {
+
+        if ($left_type_single instanceof Atomic\TString && $right_type_single instanceof Atomic\TString) {
+            // == compares two numeric strings as numbers ('1e1' == '10'), so one side must never be numeric
+            $is_compatible = self::hasOnlyNonNumericLiterals($left_type)
+                || self::hasOnlyNonNumericLiterals($right_type);
+        } else {
+            $is_compatible = self::isCompatibleType($left_type_single, $right_type_single, $expr_class);
+        }
+
+        if ($is_compatible) {
             $startPos = $expr->left->getEndFilePos() + 1;
             $endPos = $expr->right->getStartFilePos();
 
@@ -109,11 +143,6 @@ class StrictEqualityHooks implements AfterExpressionAnalysisInterface
 
     private static function isEqualOrdered(Atomic $first_type, Atomic $second_type): bool
     {
-        if ($first_type instanceof Atomic\TString && $second_type instanceof Atomic\TString) {
-            // oh god, I hate this: https://3v4l.org/O7RXC
-            return true;
-        }
-
         if ($first_type instanceof Atomic\TInt && $second_type instanceof Atomic\TInt) {
             return true;
         }
@@ -123,18 +152,6 @@ class StrictEqualityHooks implements AfterExpressionAnalysisInterface
         }
 
         if ($first_type instanceof Atomic\TBool && $second_type instanceof Atomic\TBool) {
-            return true;
-        }
-
-        if ($first_type instanceof Atomic\TArray && $second_type instanceof Atomic\TArray) {
-            return true;
-        }
-
-        if ($first_type instanceof Atomic\TKeyedArray && $second_type instanceof Atomic\TKeyedArray) {
-            return true;
-        }
-
-        if ($first_type instanceof Atomic\TKeyedArray && $second_type instanceof Atomic\TArray) {
             return true;
         }
 
@@ -143,11 +160,6 @@ class StrictEqualityHooks implements AfterExpressionAnalysisInterface
 
     private static function isNotEqualOrdered(Atomic $first_type, Atomic $second_type): bool
     {
-        if ($first_type instanceof Atomic\TString && $second_type instanceof Atomic\TString) {
-            // oh god, I hate this: https://3v4l.org/O7RXC
-            return true;
-        }
-
         if ($first_type instanceof Atomic\TInt && $second_type instanceof Atomic\TInt) {
             return true;
         }
@@ -160,16 +172,59 @@ class StrictEqualityHooks implements AfterExpressionAnalysisInterface
             return true;
         }
 
-        if ($first_type instanceof Atomic\TArray && $second_type instanceof Atomic\TArray) {
-            return true;
+        return false;
+    }
+
+    /**
+     * Whether every possible value is a string literal that isn't numeric in any PHP version: PHP 8 also takes a
+     * numeric string with trailing whitespace as numeric
+     */
+    private static function hasOnlyNonNumericLiterals(Union $type): bool
+    {
+        foreach ($type->getAtomicTypes() as $atomic) {
+            if (!$atomic instanceof Atomic\TLiteralString || is_numeric(rtrim($atomic->value, " \t\n\r\v\f"))) {
+                return false;
+            }
         }
 
-        if ($first_type instanceof Atomic\TKeyedArray && $second_type instanceof Atomic\TKeyedArray) {
-            return true;
+        return true;
+    }
+
+    private static function comparesValueObjects(Codebase $codebase, ?Union $left_type, ?Union $right_type): bool
+    {
+        return $left_type !== null
+            && $right_type !== null
+            && self::isValueObject($codebase, $left_type)
+            && self::isValueObject($codebase, $right_type);
+    }
+
+    private static function isValueObject(Codebase $codebase, Union $type): bool
+    {
+        foreach ($type->getAtomicTypes() as $atomic) {
+            if (!$atomic instanceof TNamedObject || !self::isValueComparisonClass($codebase, $atomic->value)) {
+                return false;
+            }
         }
 
-        if ($first_type instanceof Atomic\TKeyedArray && $second_type instanceof Atomic\TArray) {
-            return true;
+        return true;
+    }
+
+    /**
+     * Checked on the class hierarchy: Psalm's type comparison also takes a mock class for any class
+     */
+    private static function isValueComparisonClass(Codebase $codebase, string $class): bool
+    {
+        if (!$codebase->classOrInterfaceExists($class)) {
+            return false;
+        }
+
+        foreach (self::$value_comparison_classes as $value_comparison_class) {
+            if (strtolower($class) === strtolower($value_comparison_class)
+                || $codebase->classExtendsOrImplements($class, $value_comparison_class)
+                || $codebase->interfaceExtends($class, $value_comparison_class)
+            ) {
+                return true;
+            }
         }
 
         return false;
