@@ -1,6 +1,6 @@
 # psalm-strict-equality
 
-A [Psalm](https://psalm.dev) plugin that reports every `==` and `!=` and can replace them with `===` and `!==` when both sides have the same scalar or array type.
+A [Psalm](https://psalm.dev) plugin that reports every `==` and `!=` and can replace them with `===` and `!==` where that cannot change the result.
 
 ## What it does
 
