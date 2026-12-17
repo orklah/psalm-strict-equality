@@ -18,9 +18,19 @@ function compare(int $i, string $s, ?int $n): void
 
 Comparisons Psalm generates itself, such as the cases of a `switch`, are not reported.
 
+`==` between two `DateTimeInterface` or `DateTimeZone` objects is not reported either: `===` would compare the instances, not their values. To add your own classes, list them in `psalm.xml`:
+
+```xml
+<plugins>
+    <pluginClass class="Orklah\StrictEquality\Plugin">
+        <valueComparisonClass>App\Money</valueComparisonClass>
+    </pluginClass>
+</plugins>
+```
+
 A Psalm baseline keeps existing `NotStrictEqualSign` reports from failing the build; new comparisons still raise errors.
 
-`--alter` rewrites a comparison only when each side has a single type and both are strings, ints, floats, bools or arrays.
+`--alter` rewrites a comparison only when each side has a single type and both are ints, floats or bools, or both are strings and one of them is a literal that isn't numeric. Two numeric strings compare as numbers with `==` (`'1e1' == '10'` is `true`), and `===` between arrays also compares the order of their keys, so those comparisons are left as they are.
 
 A comparison whose type comes from a docblock is still reported, but `--alter` does not rewrite it. To rewrite those too, set `strictEqualityFromDocblock` in `psalm.xml`:
 
@@ -48,5 +58,3 @@ vendor/bin/psalm --alter --plugin=vendor/orklah/psalm-strict-equality/src/Plugin
 ```
 
 Run it after enabling the plugin. Remove `--dry-run` to apply the changes.
-
-Review the changes before applying them: `'1e1' == '10'` is `true` but `'1e1' === '10'` is `false`, and `===` between arrays also compares the order of their keys.
