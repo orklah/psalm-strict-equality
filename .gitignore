@@ -1,0 +1,9 @@
+/vendor/
+/composer.lock
+/.php-cs-fixer.cache
+/tests/_output/
+/tests/_run/*
+!/tests/_run/.gitkeep
+/tests/_support/_generated/*
+!/tests/_support/_generated/.gitkeep
+/.cache/
