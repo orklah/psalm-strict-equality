@@ -60,7 +60,7 @@ A comparison whose type comes from a docblock is still reported, but `--alter` d
 
 ## Installation
 
-It requires PHP 7.3 or later and Psalm 4.19 through 7.
+It requires PHP 7.3 or later and Psalm 4.19 through 7.43. Psalm 7.44 reports and replaces `==` itself, so the plugin doesn't install with it: see [Moving to Psalm 7.44](#moving-to-psalm-744).
 
 ```
 composer require --dev orklah/psalm-strict-equality
@@ -74,6 +74,22 @@ vendor/bin/psalm --alter --plugin=vendor/orklah/psalm-strict-equality/src/Plugin
 ```
 
 Run it after enabling the plugin. Add `--dry-run` to see the changes without making them.
+
+## Moving to Psalm 7.44
+
+Psalm 7.44 reports `==`, `!=` and `<>` as [`LooseEqualityComparison`](https://psalm.dev/docs/running_psalm/issues/LooseEqualityComparison/) and Psalter replaces them by the same rules as this plugin. Remove the plugin before you upgrade:
+
+```
+vendor/bin/psalm-plugin disable orklah/psalm-strict-equality
+composer remove --dev orklah/psalm-strict-equality
+```
+
+| Plugin | Psalm 7.44 |
+|---|---|
+| `NotStrictEqualSign` in a baseline, a `@psalm-suppress` or `<issueHandlers>` | `LooseEqualityComparison` |
+| `<valueComparisonClass>App\Money</valueComparisonClass>` | `<valueComparedClasses><class name="App\Money"/></valueComparedClasses>` at the top level of `psalm.xml` |
+| `vendor/bin/psalm --alter --plugin=vendor/orklah/psalm-strict-equality/src/Plugin.php` | `vendor/bin/psalter --issues=LooseEqualityComparison` |
+| `<strictEqualityFromDocblock value="true"/>` | no setting: Psalter also replaces comparisons of types from a docblock |
 
 ## Development
 
