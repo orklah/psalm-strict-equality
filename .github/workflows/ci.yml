@@ -1,0 +1,71 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  coding-style:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          coverage: none
+      - uses: ramsey/composer-install@v4
+      - run: composer cs-check
+
+  psalm:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          coverage: none
+      - uses: ramsey/composer-install@v4
+      - run: composer analyze
+
+  # the plugin runs on PHP 7.3, which none of the dev tools support
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '7.3'
+          coverage: none
+      - run: find src -name '*.php' -print0 | xargs -0 -n1 php -l
+
+  tests:
+    name: tests (Psalm ${{ matrix.psalm }}, PHP ${{ matrix.php }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { psalm: '4', php: '7.4' }
+          - { psalm: '5', php: '8.1' }
+          - { psalm: '6', php: '8.3' }
+          - { psalm: '7', php: '8.4' }
+          - { psalm: '7', php: '8.5' }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: ${{ matrix.php }}
+          coverage: none
+      - run: |
+          composer remove --dev --no-update friendsofphp/php-cs-fixer
+          composer require --no-update "vimeo/psalm:^${{ matrix.psalm }}"
+      - uses: ramsey/composer-install@v4
+      - run: composer acceptance-tests
