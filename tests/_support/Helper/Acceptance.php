@@ -41,7 +41,7 @@ final class Acceptance extends Module
         exec(
             'cd ' . escapeshellarg(self::RUN_DIR)
             . ' && ' . escapeshellarg((string) realpath('vendor/bin/psalm'))
-            . ' --alter --issues=all --no-progress --no-cache 2>&1',
+            . ' --alter --issues=all --no-cache 2>&1',
             $this->alterOutput,
         );
     }
