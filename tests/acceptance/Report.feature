@@ -64,8 +64,24 @@ Feature: NotStrictEqualSign
       }
       """
     When I run Psalm
+    Then I see no errors
+
+  Scenario: == between an object compared by value and something else is reported
+    Given I have the following code
+      """
+      <?php
+      /** @param mixed $m */
+      function f(DateTimeImmutable $a, ?DateTimeImmutable $n, $m, object $o): void {
+          if ($a == $m) {}
+          if ($n != $o) {}
+          if ($n == null) {}
+      }
+      """
+    When I run Psalm
     Then I see these errors
       | Type               | Message                                                |
+      | NotStrictEqualSign | Using == is deprecated by orklah/psalm-strict-equality |
+      | NotStrictEqualSign | Using != is deprecated by orklah/psalm-strict-equality |
       | NotStrictEqualSign | Using == is deprecated by orklah/psalm-strict-equality |
     And I see no other errors
 

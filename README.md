@@ -9,21 +9,25 @@ A [Psalm](https://psalm.dev) plugin that reports every `==` and `!=` and can rep
 
 ## What it does
 
-Every `==` and `!=` written in the code is reported as `NotStrictEqualSign`. Psalm's `--alter` mode rewrites the ones it can.
+Every `==` and `!=` written in the code is reported as `NotStrictEqualSign`. Psalm's `--alter` mode replaces the ones whose result `===` and `!==` give for every value of the compared types.
 
 ```php
-function compare(int $i, string $s, ?int $n): void
+function compare(int $i, ?string $s, string $t, ?Foo $o, float $f): void
 {
-    if ($i == 0) {}   // NotStrictEqualSign, --alter makes it ===
-    if ($s != 'x') {} // NotStrictEqualSign, --alter makes it !==
-    if ($i == $n) {}  // NotStrictEqualSign, --alter leaves it
-    if ($i === 0) {}  // no issue
+    if ($i == 0) {}     // NotStrictEqualSign, --alter makes it ===
+    if ($s != 'x') {}   // NotStrictEqualSign, --alter makes it !==
+    if ($o == null) {}  // NotStrictEqualSign, --alter makes it ===
+    if ($t == '10') {}  // NotStrictEqualSign, --alter leaves it: '10' == '1e1' is true
+    if ($t == $s) {}    // NotStrictEqualSign, --alter leaves it
+    if ($i == null) {}  // NotStrictEqualSign, --alter leaves it: 0 == null is true
+    if ($f == 1.0) {}   // NotStrictEqualSign, --alter leaves it: a float may hold an int
+    if ($i === 0) {}    // no issue
 }
 ```
 
 Comparisons Psalm generates itself, such as the cases of a `switch`, are not reported.
 
-`==` between two `DateTimeInterface` or `DateTimeZone` objects is not reported either: `===` would compare the instances, not their values. To add your own classes, list them in `psalm.xml`:
+`==` between two `DateTimeInterface`, `DateTimeZone`, `GMP` or `BcMath\Number` objects is not reported either, also when a side may be null: `===` would compare the instances, not their values. To add your own classes, list them in `psalm.xml`:
 
 ```xml
 <plugins>
@@ -35,7 +39,13 @@ Comparisons Psalm generates itself, such as the cases of a `switch`, are not rep
 
 A Psalm baseline keeps existing `NotStrictEqualSign` reports from failing the build; new comparisons still raise errors.
 
-`--alter` rewrites a comparison only when each side has a single type and both are ints, floats or bools, or both are strings and one of them is a literal that isn't numeric. Two numeric strings compare as numbers with `==` (`'1e1' == '10'` is `true`), and `===` between arrays also compares the order of their keys, so those comparisons are left as they are.
+`--alter` replaces a comparison of:
+
+* two ints, two bools or two enum cases;
+* null and an object, an enum case, or a string literal that is neither empty nor numeric;
+* a string and a string literal that isn't numeric, or a `class-string`. Before PHP 8 only a literal or a `class-string` on both sides, as `0 == 'abc'` is true there and a string key of an array may be an int.
+
+An array offset that may be missing counts as null. Only the operator changes, so comments and parentheses around it stay. Code Psalm analyses more than once (a loop body, a trait method) changes only when each analysis allows it, and a comparison whose issue is suppressed is left as it is.
 
 A comparison whose type comes from a docblock is still reported, but `--alter` does not rewrite it. To rewrite those too, set `strictEqualityFromDocblock` in `psalm.xml`:
 
@@ -49,7 +59,7 @@ A comparison whose type comes from a docblock is still reported, but `--alter` d
 
 ## Installation
 
-It requires PHP 7.3 or later and Psalm 4.6.1 through 7.
+It requires PHP 7.3 or later and Psalm 4.19 through 7.
 
 ```
 composer require --dev orklah/psalm-strict-equality

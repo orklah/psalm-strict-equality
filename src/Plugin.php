@@ -16,6 +16,7 @@ final class Plugin implements PluginEntryPointInterface
     public function __invoke(RegistrationInterface $registration, ?SimpleXMLElement $config = null): void
     {
         $value_comparison_classes = StrictEqualityHooks::DEFAULT_VALUE_COMPARISON_CLASSES;
+        $from_docblock = false;
 
         if ($config !== null) {
             foreach ($config->valueComparisonClass ?? [] as $class) {
@@ -25,10 +26,13 @@ final class Plugin implements PluginEntryPointInterface
                     $value_comparison_classes[] = $class;
                 }
             }
+
+            $from_docblock = (string) ($config->strictEqualityFromDocblock['value'] ?? '') === 'true';
         }
 
         // replaced, not appended to: the process may load the plugin for several configs
         StrictEqualityHooks::$value_comparison_classes = $value_comparison_classes;
+        StrictEqualityHooks::$from_docblock = $from_docblock;
 
         if (class_exists(StrictEqualityHooks::class)) {
             $registration->registerHooksFromClass(StrictEqualityHooks::class);
