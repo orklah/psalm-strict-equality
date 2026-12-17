@@ -4,6 +4,7 @@ namespace Orklah\StrictEquality\Hooks;
 
 use PhpParser\Node\Expr\BinaryOp\Equal;
 use PhpParser\Node\Expr\BinaryOp\NotEqual;
+use Psalm\Codebase;
 use Psalm\CodeLocation;
 use Psalm\Config;
 use Psalm\FileManipulation;
@@ -13,11 +14,21 @@ use Psalm\Node\VirtualNode;
 use Psalm\Plugin\EventHandler\AfterExpressionAnalysisInterface;
 use Psalm\Plugin\EventHandler\Event\AfterExpressionAnalysisEvent;
 use Psalm\Type\Atomic;
+use Psalm\Type\Atomic\TNamedObject;
+use Psalm\Type\Union;
+use function array_map;
 use function get_class;
+use function is_numeric;
 
 
 class StrictEqualityHooks implements AfterExpressionAnalysisInterface
 {
+    /**
+     * Classes whose instances are compared by value with ==: === would compare the instances instead
+     *
+     * @var list<string>
+     */
+    public static $value_comparison_classes = [\DateTimeInterface::class, \DateTimeZone::class];
 
     public static function afterExpressionAnalysis(AfterExpressionAnalysisEvent $event): ?bool
     {
@@ -33,6 +44,14 @@ class StrictEqualityHooks implements AfterExpressionAnalysisInterface
         }
 
         $statements_source = $event->getStatementsSource();
+
+        if (self::comparesValueObjects(
+            $event->getCodebase(),
+            $node_provider->getType($expr->left),
+            $node_provider->getType($expr->right)
+        )) {
+            return true;
+        }
 
         //start by emitting an issue that can be added into the baseline to avoid adding new ones
         $issue = new NotStrictEqualSign(
@@ -110,8 +129,8 @@ class StrictEqualityHooks implements AfterExpressionAnalysisInterface
     private static function isEqualOrdered(Atomic $first_type, Atomic $second_type): bool
     {
         if ($first_type instanceof Atomic\TString && $second_type instanceof Atomic\TString) {
-            // oh god, I hate this: https://3v4l.org/O7RXC
-            return true;
+            // == compares two numeric strings as numbers: '1e1' == '10'
+            return $first_type instanceof Atomic\TLiteralString && !is_numeric($first_type->value);
         }
 
         if ($first_type instanceof Atomic\TInt && $second_type instanceof Atomic\TInt) {
@@ -123,18 +142,6 @@ class StrictEqualityHooks implements AfterExpressionAnalysisInterface
         }
 
         if ($first_type instanceof Atomic\TBool && $second_type instanceof Atomic\TBool) {
-            return true;
-        }
-
-        if ($first_type instanceof Atomic\TArray && $second_type instanceof Atomic\TArray) {
-            return true;
-        }
-
-        if ($first_type instanceof Atomic\TKeyedArray && $second_type instanceof Atomic\TKeyedArray) {
-            return true;
-        }
-
-        if ($first_type instanceof Atomic\TKeyedArray && $second_type instanceof Atomic\TArray) {
             return true;
         }
 
@@ -144,8 +151,8 @@ class StrictEqualityHooks implements AfterExpressionAnalysisInterface
     private static function isNotEqualOrdered(Atomic $first_type, Atomic $second_type): bool
     {
         if ($first_type instanceof Atomic\TString && $second_type instanceof Atomic\TString) {
-            // oh god, I hate this: https://3v4l.org/O7RXC
-            return true;
+            // == compares two numeric strings as numbers: '1e1' == '10'
+            return $first_type instanceof Atomic\TLiteralString && !is_numeric($first_type->value);
         }
 
         if ($first_type instanceof Atomic\TInt && $second_type instanceof Atomic\TInt) {
@@ -160,19 +167,24 @@ class StrictEqualityHooks implements AfterExpressionAnalysisInterface
             return true;
         }
 
-        if ($first_type instanceof Atomic\TArray && $second_type instanceof Atomic\TArray) {
-            return true;
-        }
-
-        if ($first_type instanceof Atomic\TKeyedArray && $second_type instanceof Atomic\TKeyedArray) {
-            return true;
-        }
-
-        if ($first_type instanceof Atomic\TKeyedArray && $second_type instanceof Atomic\TArray) {
-            return true;
-        }
-
         return false;
+    }
+
+    private static function comparesValueObjects(Codebase $codebase, ?Union $left_type, ?Union $right_type): bool
+    {
+        if ($left_type === null || $right_type === null) {
+            return false;
+        }
+
+        $value_objects = new Union(array_map(
+            static function (string $class): TNamedObject {
+                return new TNamedObject($class);
+            },
+            self::$value_comparison_classes
+        ));
+
+        return $codebase->isTypeContainedByType($left_type, $value_objects)
+            && $codebase->isTypeContainedByType($right_type, $value_objects);
     }
 }
 

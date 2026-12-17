@@ -10,6 +10,12 @@ class Plugin implements PluginEntryPointInterface
 {
     public function __invoke(RegistrationInterface $registration, ?SimpleXMLElement $config = null): void
     {
+        if ($config !== null) {
+            foreach ($config->valueComparisonClass as $class) {
+                StrictEqualityHooks::$value_comparison_classes[] = ltrim((string) $class, '\\');
+            }
+        }
+
         if(class_exists(StrictEqualityHooks::class)){
             $registration->registerHooksFromClass(StrictEqualityHooks::class);
         }
