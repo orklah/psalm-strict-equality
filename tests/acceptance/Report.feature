@@ -66,6 +66,25 @@ Feature: NotStrictEqualSign
     When I run Psalm
     Then I see no errors
 
+  Scenario: templates and intersections of classes compared by value are compared by value
+    Given I have the following code
+      """
+      <?php
+      interface Marker {}
+
+      /**
+       * @template T of DateTimeInterface
+       * @param T $a
+       * @param Marker&DateTimeInterface $b
+       */
+      function f($a, $b, DateTimeInterface $c): void {
+          if ($a == $c) {}
+          if ($b <> $c) {}
+      }
+      """
+    When I run Psalm
+    Then I see no errors
+
   Scenario: == between an object compared by value and something else is reported
     Given I have the following code
       """

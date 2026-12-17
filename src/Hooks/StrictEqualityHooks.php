@@ -10,6 +10,8 @@ use PhpParser\Node\Expr\BinaryOp;
 use PhpParser\Node\Expr\BinaryOp\Equal;
 use PhpParser\Node\Expr\BinaryOp\NotEqual;
 use PhpParser\Node\Expr\ErrorSuppress;
+use PhpParser\Node\Expr\NullsafeMethodCall;
+use PhpParser\Node\Expr\NullsafePropertyFetch;
 use PhpParser\Node\Expr\PropertyFetch;
 use Psalm\Codebase;
 use Psalm\CodeLocation;
@@ -106,8 +108,8 @@ final class StrictEqualityHooks implements AfterExpressionAnalysisInterface
     ];
 
     /**
-     * By file and position, the operators an analysis of their code needs: code analysed several times (a loop body,
-     * a trait method) is only changed when the change holds for each analysis
+     * By file and position, the operators an analysis of their code needs: code analysed several times (a loop body)
+     * is only changed when the change holds for each analysis
      *
      * @var array<string, true>
      */
@@ -157,7 +159,12 @@ final class StrictEqualityHooks implements AfterExpressionAnalysisInterface
                 || !$codebase->config->reportIssueInFile('NotStrictEqualSign', $statements_source->getFilePath())
                 || $codebase->config->getReportingLevelForIssue($issue) === Config::REPORT_SUPPRESS;
 
-            $is_strict = $left_type !== null
+            $class_like = $statements_source->getFQCLN();
+
+            // Psalm analyses a trait method for each class using it, maybe in another process, so one analysis can't
+            // keep another from replacing the operator: classOrInterfaceOrEnumExists() is false only for a trait
+            $is_strict = ($class_like === null || $codebase->classOrInterfaceOrEnumExists($class_like))
+                && $left_type !== null
                 && $right_type !== null
                 && (self::$from_docblock || (!$left_type->from_docblock && !$right_type->from_docblock))
                 && self::compareStrictly($left_kinds, $right_kinds, $codebase->analysis_php_version_id >= 80000);
@@ -338,7 +345,8 @@ final class StrictEqualityHooks implements AfterExpressionAnalysisInterface
     }
 
     /**
-     * Reading an offset an array doesn't have gives null, and so does reading a property of that null
+     * Reading an offset an array doesn't have gives null, and so does reading a property of that null, or a nullsafe
+     * fetch or call on it
      */
     private static function mayReadMissingOffset(NodeTypeProvider $node_provider, Expr $operand): bool
     {
@@ -346,12 +354,20 @@ final class StrictEqualityHooks implements AfterExpressionAnalysisInterface
             return true;
         }
 
-        if ($operand instanceof PropertyFetch) {
+        if ($operand instanceof PropertyFetch
+            || $operand instanceof NullsafePropertyFetch
+            || $operand instanceof NullsafeMethodCall
+        ) {
             return self::mayReadMissingOffset($node_provider, $operand->var);
         }
 
         if (!$operand instanceof ArrayDimFetch) {
             return false;
+        }
+
+        // a missing offset used as the offset reads the '' key
+        if ($operand->dim !== null && self::mayReadMissingOffset($node_provider, $operand->dim)) {
+            return true;
         }
 
         $array_type = $node_provider->getType($operand->var);
@@ -419,5 +435,4 @@ final class StrictEqualityHooks implements AfterExpressionAnalysisInterface
 
         return $operator;
     }
-
 }

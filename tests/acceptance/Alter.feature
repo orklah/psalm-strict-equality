@@ -147,21 +147,41 @@ Feature: --alter
       """
 
   Scenario: floats are left as they are: a float from a docblock may be an int
-    Given I have the following code
+    Given I have the following config
+      """
+      <?xml version="1.0"?>
+      <psalm errorLevel="1" phpVersion="8.0" findUnusedCode="false">
+        <projectFiles>
+          <directory name="."/>
+        </projectFiles>
+        <plugins>
+          <pluginClass class="Orklah\StrictEquality\Plugin">
+            <strictEqualityFromDocblock value="true"/>
+          </pluginClass>
+        </plugins>
+      </psalm>
+      """
+    And I have the following code
       """
       <?php
-      /** @param float $price */
-      function f($price, float $native): bool {
-          return $price == 1.0 || $native == 1.5 || round($native) == 2.0;
+      /**
+       * @param float $price
+       * @param int $count
+       */
+      function f($price, $count, float $native): bool {
+          return $price == 1.0 || $native == 1.5 || round($native) == 2.0 || $count == 1;
       }
       """
     When I run Psalm with --alter
     Then the code is now
       """
       <?php
-      /** @param float $price */
-      function f($price, float $native): bool {
-          return $price == 1.0 || $native == 1.5 || round($native) == 2.0;
+      /**
+       * @param float $price
+       * @param int $count
+       */
+      function f($price, $count, float $native): bool {
+          return $price == 1.0 || $native == 1.5 || round($native) == 2.0 || $count === 1;
       }
       """
 
@@ -171,7 +191,7 @@ Feature: --alter
       <?php
       function f(int $a, int $b, string $s): bool {
           return $a==$b
-              || ($a + 1) == ($b)
+              || ($a % 7) == ($b)
               || (($a)) != (($b))
               || $a /* == */ == /* != */ $b
               || $a // ==
@@ -186,7 +206,7 @@ Feature: --alter
       <?php
       function f(int $a, int $b, string $s): bool {
           return $a===$b
-              || ($a + 1) === ($b)
+              || ($a % 7) === ($b)
               || (($a)) !== (($b))
               || $a /* == */ === /* != */ $b
               || $a // ==
@@ -219,6 +239,7 @@ Feature: --alter
       /** @param class-string $c */
       function f(int $i, string $s, ?string $n, string $c): void {
           if ($i == 0) {}
+          if ($i == "abc") {}
           if ($s == "abc") {}
           if ("" != $s) {}
           if ($n == "abc") {}
@@ -234,6 +255,7 @@ Feature: --alter
       /** @param class-string $c */
       function f(int $i, string $s, ?string $n, string $c): void {
           if ($i === 0) {}
+          if ($i == "abc") {}
           if ($s == "abc") {}
           if ("" != $s) {}
           if ($n == "abc") {}
@@ -340,6 +362,7 @@ Feature: --alter
           if ($s == $ns) {}
           if ($s == "1") {}
           if ($s == " 1") {}
+          if ($s == "1 ") {}
           if ($s == $n) {}
           if ($ns == "") {}
           if ($arr == []) {}
@@ -370,6 +393,7 @@ Feature: --alter
           if ($s == $ns) {}
           if ($s == "1") {}
           if ($s == " 1") {}
+          if ($s == "1 ") {}
           if ($s == $n) {}
           if ($ns == "") {}
           if ($arr == []) {}
@@ -405,8 +429,10 @@ Feature: --alter
        * @param array<string, int> $counts
        * @param array<string, string> $row
        * @param array{id: int, name?: string} $shape
+       * @param array<string, Item> $items
+       * @param array<string, 'id'> $keys
        */
-      function f(array $counts, array $row, array $shape, string $k): void {
+      function f(array $counts, array $row, array $shape, string $k, array $items, array $keys): void {
           if ($counts["a"] == 0) {}
           if ($counts[$k] != 1) {}
           if ($row["name"] == "") {}
@@ -415,6 +441,14 @@ Feature: --alter
           if ($shape["name"] == "") {}
           if (isset($counts["b"]) && $counts["b"] == 0) {}
           if (($counts["c"] ?? 0) == 0) {}
+          if ($items[$k]?->count == 0) {}
+          if ($items[$k]?->count() == 0) {}
+          if ($shape[$keys["x"]] == 0) {}
+      }
+
+      final class Item {
+          public int $count = 0;
+          public function count(): int { return 0; }
       }
       """
     When I run Psalm with --alter
@@ -425,8 +459,10 @@ Feature: --alter
        * @param array<string, int> $counts
        * @param array<string, string> $row
        * @param array{id: int, name?: string} $shape
+       * @param array<string, Item> $items
+       * @param array<string, 'id'> $keys
        */
-      function f(array $counts, array $row, array $shape, string $k): void {
+      function f(array $counts, array $row, array $shape, string $k, array $items, array $keys): void {
           if ($counts["a"] == 0) {}
           if ($counts[$k] != 1) {}
           if ($row["name"] == "") {}
@@ -435,10 +471,18 @@ Feature: --alter
           if ($shape["name"] == "") {}
           if (isset($counts["b"]) && $counts["b"] === 0) {}
           if (($counts["c"] ?? 0) === 0) {}
+          if ($items[$k]?->count == 0) {}
+          if ($items[$k]?->count() == 0) {}
+          if ($shape[$keys["x"]] == 0) {}
+      }
+
+      final class Item {
+          public int $count = 0;
+          public function count(): int { return 0; }
       }
       """
 
-  Scenario: a comparison is replaced only when it is safe in each analysis of its code
+  Scenario: a comparison in a loop is replaced only when it is safe in each pass
     Given I have the following config
       """
       <?xml version="1.0"?>
@@ -461,7 +505,7 @@ Feature: --alter
           $last = 0;
           $count = 0;
           foreach ($names as $name) {
-              if ($last == 1) {
+              if ($last <> 1) {
                   ++$count;
               }
               if ($count == 2) {
@@ -469,33 +513,6 @@ Feature: --alter
               }
               $last = $name;
           }
-      }
-
-      trait T {
-          public function isOne(): bool {
-              return $this->v == 1;
-          }
-          public function isNamed(): bool {
-              return $this->name == "one";
-          }
-      }
-
-      final class A {
-          use T;
-          public int $v = 0;
-          public string $name = "";
-      }
-
-      final class B {
-          use T;
-          public string $v = "";
-          public string $name = "";
-      }
-
-      final class C {
-          use T;
-          public int $v = 0;
-          public string $name = "";
       }
       """
     When I run Psalm with --alter
@@ -507,7 +524,7 @@ Feature: --alter
           $last = 0;
           $count = 0;
           foreach ($names as $name) {
-              if ($last == 1) {
+              if ($last <> 1) {
                   ++$count;
               }
               if ($count === 2) {
@@ -516,13 +533,21 @@ Feature: --alter
               $last = $name;
           }
       }
+      """
 
+  Scenario: code in a trait is left as it is: each class using it may be analysed in another process
+    Given I have the following code
+      """
+      <?php
       trait T {
           public function isOne(): bool {
               return $this->v == 1;
           }
           public function isNamed(): bool {
-              return $this->name === "one";
+              return $this->name == "one";
+          }
+          public function isClosed(): bool {
+              return (function (int $i): bool { return $i == 0; })(0);
           }
       }
 
@@ -530,6 +555,9 @@ Feature: --alter
           use T;
           public int $v = 0;
           public string $name = "";
+          public function isTwo(): bool {
+              return $this->v == 2;
+          }
       }
 
       final class B {
@@ -537,10 +565,35 @@ Feature: --alter
           public string $v = "";
           public string $name = "";
       }
+      """
+    When I run Psalm with --alter
+    Then the code is now
+      """
+      <?php
+      trait T {
+          public function isOne(): bool {
+              return $this->v == 1;
+          }
+          public function isNamed(): bool {
+              return $this->name == "one";
+          }
+          public function isClosed(): bool {
+              return (function (int $i): bool { return $i == 0; })(0);
+          }
+      }
 
-      final class C {
+      final class A {
           use T;
           public int $v = 0;
+          public string $name = "";
+          public function isTwo(): bool {
+              return $this->v === 2;
+          }
+      }
+
+      final class B {
+          use T;
+          public string $v = "";
           public string $name = "";
       }
       """
