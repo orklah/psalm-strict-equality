@@ -1,5 +1,10 @@
 # psalm-strict-equality
 
+[![CI](https://github.com/orklah/psalm-strict-equality/actions/workflows/ci.yml/badge.svg)](https://github.com/orklah/psalm-strict-equality/actions/workflows/ci.yml)
+[![Latest version](https://img.shields.io/packagist/v/orklah/psalm-strict-equality)](https://packagist.org/packages/orklah/psalm-strict-equality)
+[![Downloads](https://img.shields.io/packagist/dt/orklah/psalm-strict-equality)](https://packagist.org/packages/orklah/psalm-strict-equality/stats)
+[![License](https://img.shields.io/packagist/l/orklah/psalm-strict-equality)](LICENSE)
+
 A [Psalm](https://psalm.dev) plugin that reports every `==` and `!=` and can replace them with `===` and `!==` where that cannot change the result.
 
 ## What it does
@@ -58,3 +63,7 @@ vendor/bin/psalm --alter --plugin=vendor/orklah/psalm-strict-equality/src/Plugin
 ```
 
 Run it after enabling the plugin. Remove `--dry-run` to apply the changes.
+
+## Development
+
+`composer check` runs PHP CS Fixer (PER Coding Style 3.0), Psalm on the plugin and the acceptance tests in `tests/acceptance`. `composer cs-fix` fixes the coding style.

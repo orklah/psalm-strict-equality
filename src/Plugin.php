@@ -1,4 +1,7 @@
-<?php declare(strict_types=1);
+<?php
+
+declare(strict_types=1);
+
 namespace Orklah\StrictEquality;
 
 use Orklah\StrictEquality\Hooks\StrictEqualityHooks;
@@ -6,14 +9,16 @@ use SimpleXMLElement;
 use Psalm\Plugin\PluginEntryPointInterface;
 use Psalm\Plugin\RegistrationInterface;
 
-class Plugin implements PluginEntryPointInterface
+/** @api */
+final class Plugin implements PluginEntryPointInterface
 {
+    #[\Override]
     public function __invoke(RegistrationInterface $registration, ?SimpleXMLElement $config = null): void
     {
         $value_comparison_classes = StrictEqualityHooks::DEFAULT_VALUE_COMPARISON_CLASSES;
 
         if ($config !== null) {
-            foreach ($config->valueComparisonClass as $class) {
+            foreach ($config->valueComparisonClass ?? [] as $class) {
                 $class = ltrim(trim((string) $class), '\\');
 
                 if ($class !== '') {
@@ -25,7 +30,7 @@ class Plugin implements PluginEntryPointInterface
         // replaced, not appended to: the process may load the plugin for several configs
         StrictEqualityHooks::$value_comparison_classes = $value_comparison_classes;
 
-        if(class_exists(StrictEqualityHooks::class)){
+        if (class_exists(StrictEqualityHooks::class)) {
             $registration->registerHooksFromClass(StrictEqualityHooks::class);
         }
     }
