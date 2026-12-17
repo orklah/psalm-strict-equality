@@ -1,4 +1,6 @@
-<?php declare(strict_types=1);
+<?php
+
+declare(strict_types=1);
 
 namespace Orklah\StrictEquality\Hooks;
 
@@ -8,7 +10,6 @@ use Psalm\Codebase;
 use Psalm\CodeLocation;
 use Psalm\Config;
 use Psalm\FileManipulation;
-use Psalm\Issue\PluginIssue;
 use Psalm\IssueBuffer;
 use Psalm\Node\VirtualNode;
 use Psalm\Plugin\EventHandler\AfterExpressionAnalysisInterface;
@@ -16,13 +17,14 @@ use Psalm\Plugin\EventHandler\Event\AfterExpressionAnalysisEvent;
 use Psalm\Type\Atomic;
 use Psalm\Type\Atomic\TNamedObject;
 use Psalm\Type\Union;
+
+use function count;
 use function get_class;
 use function is_numeric;
 use function rtrim;
 use function strtolower;
 
-
-class StrictEqualityHooks implements AfterExpressionAnalysisInterface
+final class StrictEqualityHooks implements AfterExpressionAnalysisInterface
 {
     /**
      * Classes whose instances are compared by value with ==: === would compare the instances instead
@@ -36,17 +38,18 @@ class StrictEqualityHooks implements AfterExpressionAnalysisInterface
      */
     public static $value_comparison_classes = self::DEFAULT_VALUE_COMPARISON_CLASSES;
 
+    #[\Override]
     public static function afterExpressionAnalysis(AfterExpressionAnalysisEvent $event): ?bool
     {
         $expr = $event->getExpr();
         if ($expr instanceof VirtualNode) {
             // This is a node created by Psalm for analysis purposes. This is not interesting
-            return true;
+            return null;
         }
 
         $node_provider = $event->getStatementsSource()->getNodeTypeProvider();
         if (!$expr instanceof Equal && !$expr instanceof NotEqual) {
-            return true;
+            return null;
         }
 
         $statements_source = $event->getStatementsSource();
@@ -54,27 +57,27 @@ class StrictEqualityHooks implements AfterExpressionAnalysisInterface
         if (self::comparesValueObjects(
             $event->getCodebase(),
             $node_provider->getType($expr->left),
-            $node_provider->getType($expr->right)
+            $node_provider->getType($expr->right),
         )) {
-            return true;
+            return null;
         }
 
         //start by emitting an issue that can be added into the baseline to avoid adding new ones
         $issue = new NotStrictEqualSign(
             'Using ' . $expr->getOperatorSigil() . ' is deprecated by orklah/psalm-strict-equality',
-            new CodeLocation($statements_source, $expr)
+            new CodeLocation($statements_source, $expr),
         );
         IssueBuffer::accepts($issue, $statements_source->getSuppressedIssues());
 
         if (!$event->getCodebase()->alter_code) {
-            return true;
+            return null;
         }
 
         $left_type = $node_provider->getType($expr->left);
         $right_type = $node_provider->getType($expr->right);
 
         if ($left_type === null || $right_type === null) {
-            return true;
+            return null;
         }
 
         if ($left_type->from_docblock || $right_type->from_docblock) {
@@ -93,12 +96,12 @@ class StrictEqualityHooks implements AfterExpressionAnalysisInterface
             }
 
             if ($allow_docblock === false) {
-                return true;
+                return null;
             }
         }
 
-        if (!$left_type->isSingle() || !$right_type->isSingle()) {
-            return true; // may be refined later
+        if (!self::isSingle($left_type) || !self::isSingle($right_type)) {
+            return null; // may be refined later
         }
 
         $left_type_atomics = $left_type->getAtomicTypes();
@@ -125,7 +128,7 @@ class StrictEqualityHooks implements AfterExpressionAnalysisInterface
             $event->setFileReplacements([$file_manipulation]);
         }
 
-        return true;
+        return null;
     }
 
     /**
@@ -190,6 +193,28 @@ class StrictEqualityHooks implements AfterExpressionAnalysisInterface
         return true;
     }
 
+    /**
+     * Whether the type is one atomic type, or literals of one kind ('a'|'b', 1|2)
+     */
+    private static function isSingle(Union $type): bool
+    {
+        $kinds = [];
+
+        foreach ($type->getAtomicTypes() as $key => $atomic) {
+            if ($atomic instanceof Atomic\TLiteralInt) {
+                $key = 'int';
+            } elseif ($atomic instanceof Atomic\TLiteralString) {
+                $key = 'string';
+            } elseif ($atomic instanceof Atomic\TLiteralFloat) {
+                $key = 'float';
+            }
+
+            $kinds[$key] = true;
+        }
+
+        return count($kinds) === 1;
+    }
+
     private static function comparesValueObjects(Codebase $codebase, ?Union $left_type, ?Union $right_type): bool
     {
         return $left_type !== null
@@ -229,8 +254,4 @@ class StrictEqualityHooks implements AfterExpressionAnalysisInterface
 
         return false;
     }
-}
-
-class NotStrictEqualSign extends PluginIssue
-{
 }
